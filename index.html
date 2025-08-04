@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Shulchan Aruch AI Viewer</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cardo:ital,wght@0,400;0,700;1,400&family=Frank+Ruhl+Libre:wght@300..900&family=Noto+Serif+Hebrew:wght@300;400;700&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/feather-icons"></script>
+
+    <style>
+        :root {
+            --font-size: 18px;
+            --hebrew-font: 'Noto Serif Hebrew', serif;
+            --english-font: 'Cardo', serif;
+            --bg-color: #FDF8F0; --text-color: #3a3529; --text-alt-color: #584c36;
+            --bg-alt-color: #F8F2E6; --border-color: #e9e0cf; --accent-color: #8a6d3b;
+            --accent-color-hover: #735b30; --highlight-bg: #fff2ab; --shadow-color: rgba(0, 0, 0, 0.05);
+        }
+
+        html.dark {
+            --bg-color: #1a1a1a; --text-color: #e0e0e0; --text-alt-color: #b0b0b0;
+            --bg-alt-color: #2a2a2a; --border-color: #444444; --accent-color: #c5a56a;
+            --accent-color-hover: #d4b57a; --highlight-bg: #5a4a22; --shadow-color: rgba(0, 0, 0, 0.2);
+        }
+
+        body { background-color: var(--bg-color); color: var(--text-color); font-family: var(--english-font); transition: background-color 0.3s, color 0.3s; }
+        .hebrew-text { font-family: var(--hebrew-font); font-size: var(--font-size); line-height: 1.8; }
+        .english-text { font-family: var(--english-font); }
+
+        /* --- Vowel (Nekudot) Toggling Logic --- */
+        .nekudot-hidden .nekudot { display: none; }
+        .nekudot-visible .no-nekudot { display: none; }
+
+        /* --- Layout Control CSS --- */
+        .seif-block { display: flex; flex-direction: column; }
+        .hebrew-content { direction: rtl; }
+        .translation-content { display: none; /* Hidden by default */ padding: 0.5rem 1rem; margin-top: 0.5rem; border-radius: 0.375rem; background-color: var(--highlight-bg); font-style: italic; }
+        .translation-content.visible { display: block; }
+
+        /* Side-by-Side Layout */
+        #text-container.layout-side-by-side .seif-block {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1rem;
+            align-items: start;
+        }
+        #text-container.layout-side-by-side .hebrew-content { grid-column: 2 / 3; }
+        #text-container.layout-side-by-side .translation-content { grid-column: 1 / 2; margin-top: 0; padding-left: 0; }
+
+        /* UI Styles */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: var(--bg-alt-color); }
+        ::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: var(--accent-color); }
+        .btn { @apply inline-flex items-center justify-center px-4 py-2 rounded-md font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2; background-color: var(--accent-color); color: var(--bg-color); }
+        .btn:hover { background-color: var(--accent-color-hover); }
+        .btn-secondary { background-color: var(--bg-alt-color); color: var(--text-color); border: 1px solid var(--border-color); }
+        .btn-secondary:hover { background-color: var(--border-color); }
+        #settings-panel { transition: transform 0.3s ease-in-out; }
+        html { scroll-behavior: smooth; }
+        .modal-overlay { @apply fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 transition-opacity; }
+        .modal-container { @apply rounded-lg shadow-2xl w-11/12 md:w-2/3 lg:w-1/2 max-h-[85vh] flex flex-col; background-color: var(--bg-color); }
+        .modal-header { @apply p-4 border-b flex justify-between items-center; border-color: var(--border-color); }
+        .modal-body { @apply p-6 overflow-y-auto; }
+        .modal-footer { @apply p-4 border-t text-right; border-color: var(--border-color); }
+    </style>
+</head>
+<body class="nekudot-visible">
+
+    <div id="app" class="flex h-screen w-full">
+        <main id="main-content" class="flex-1 flex flex-col h-screen overflow-y-auto">
+            <header class="sticky top-0 z-20 flex items-center justify-between p-4 border-b" style="background-color: var(--bg-color); border-color: var(--border-color);">
+                <h1 class="text-2xl font-bold" style="color: var(--accent-color);">Shulchan Aruch AI Viewer</h1>
+                <div class="flex items-center space-x-4">
+                    <div class="relative"><input type="search" id="search-input" placeholder="Search Hebrew Text..." class="pl-10 pr-4 py-2 rounded-md border w-48 md:w-64" style="background-color: var(--bg-alt-color); border-color: var(--border-color); color: var(--text-color);"><i data-feather="search" class="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5" style="color: var(--text-alt-color);"></i></div>
+                    <button id="settings-toggle-btn" class="btn-secondary p-2 rounded-full" aria-label="Open Settings"><i data-feather="settings" class="w-5 h-5"></i></button>
+                </div>
+            </header>
+            <nav class="sticky top-[81px] z-20 p-4 flex items-center justify-center space-x-4 border-b" style="background-color: var(--bg-color); border-color: var(--border-color);">
+                 <label for="siman-select" class="font-semibold">Current Siman:</label>
+                 <select id="siman-select" class="rounded-md p-2" style="background-color: var(--bg-alt-color); border: 1px solid var(--border-color); color: var(--text-color);"></select>
+            </nav>
+            <div id="text-container" class="p-4 md:p-8 lg:p-12 flex-1"></div>
+            <div id="infinite-scroll-trigger" class="h-20"></div>
+            <div id="loading-indicator" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 bg-gray-800 text-white px-4 py-2 rounded-lg shadow-lg z-50"><div class="flex items-center space-x-2"><div class="animate-spin rounded-full h-5 w-5 border-b-2 border-white"></div><span>Loading...</span></div></div>
+        </main>
+        <aside id="settings-panel" class="w-80 h-screen bg-white shadow-lg p-6 border-l fixed top-0 right-0 transform translate-x-full z-30 overflow-y-auto" style="background-color: var(--bg-alt-color); border-color: var(--border-color);">
+            <div class="flex items-center justify-between mb-6">
+                <h2 class="text-xl font-bold">Settings</h2>
+                <button id="settings-close-btn" class="p-1 rounded-full hover:bg-gray-200" aria-label="Close Settings"><i data-feather="x" class="w-6 h-6"></i></button>
+            </div>
+            <div class="space-y-6">
+                <div><label class="block font-semibold mb-2">Layout</label><div class="flex space-x-2"><button data-layout="interlinear" class="layout-btn flex-1 btn-secondary">Interlinear</button><button data-layout="side-by-side" class="layout-btn flex-1 btn-secondary">Side-by-Side</button></div></div>
+                <div><label class="block font-semibold mb-2">Theme</label><div class="flex space-x-2"><button data-theme="light" class="theme-btn flex-1 btn-secondary">Light</button><button data-theme="dark" class="theme-btn flex-1 btn-secondary">Dark</button></div></div>
+                <div><label for="font-size-slider" class="block font-semibold mb-2">Font Size (<span id="font-size-value">18</span>px)</label><input type="range" id="font-size-slider" min="12" max="32" value="18" class="w-full"></div>
+                <div><label class="block font-semibold mb-2">Hebrew Font</label><select id="font-style-select" class="w-full p-2 rounded-md border" style="background-color: var(--bg-color); border-color: var(--border-color);"><option value="'Noto Serif Hebrew', serif">Noto Serif Hebrew</option><option value="'Frank Ruhl Libre', serif">Frank Ruhl Libre</option><option value="serif">Serif (default)</option></select></div>
+                <div><label class="block font-semibold mb-2">Vowels (Nekudot)</label><button id="nekudot-toggle" class="w-full btn-secondary">Toggle Vowels</button></div>
+                <div><label class="block font-semibold mb-2">Translation Language</label><select id="language-select" class="w-full p-2 rounded-md border" style="background-color: var(--bg-color); border-color: var(--border-color);"><option value="English">English</option><option value="French">French</option></select></div>
+                <div><label for="api-key-input" class="block font-semibold mb-2">Gemini API Key</label><input type="password" id="api-key-input" placeholder="Enter your key for AI features" class="w-full p-2 rounded-md border" style="background-color: var(--bg-color); border-color: var(--border-color);"><p class="text-xs mt-1" style="color: var(--text-alt-color);">Required for AI features. Your key is stored only in your browser.</p></div>
+            </div>
+        </aside>
+        <div id="ai-modal" class="modal-overlay hidden"><div class="modal-container"><div class="modal-header"><h3 id="ai-modal-title" class="text-xl font-bold hebrew-text" style="color: var(--accent-color);"></h3><button id="ai-modal-close-btn" class="p-1 rounded-full"><i data-feather="x" class="w-6 h-6"></i></button></div><div id="ai-modal-body" class="modal-body english-text"></div><div class="modal-footer"><button id="ai-modal-close-btn-footer" class="btn">Close</button></div></div></div>
+    </div>
+
+    <script id="initial-data" type="application/json">
+    [{"siman":1,"title":"הנהגת אדם בבוקר","seifim":[{"seif":"א","hebrew_nikud":"יִתְגַּבֵּר כַּאֲרִי לַעֲמֹד בַּבֹּקֶר לַעֲבוֹדַת בּוֹרְאוֹ, שֶׁיְּהֵא הוּא מְעוֹרֵר הַשַּׁחַר.","hebrew_no_nikud":"יתגבר כארי לעמד בבקר לעבודת בוראו, שיהא הוא מעורר השחר."},{"seif":"ב","hebrew_nikud":"אַל יִתְבַּיֵּשׁ מִפְּנֵי הַמַּלְעִיגִים עָלָיו בַּעֲבוֹדַת הַשֵּׁם יִתְבָּרַךְ.","hebrew_no_nikud":"אל יתביש מפני המלעיגים עליו בעבודת השם יתברך."},{"seif":"ג","hebrew_nikud":"אַף כְּשֶׁשּׁוֹכֵב עַל מִטָּתוֹ, יֵדַע לִפְנֵי מִי הוּא שׁוֹכֵב, וּמִיָּד כְּשֶׁיֵּעוֹר מִשְּׁנָתוֹ יִזְכֹּר חַסְדֵי ה' יִתְבָּרַךְ אֲשֶׁר עָשָׂה עִמּוֹ שֶׁהֶחֱזִיר לוֹ נִשְׁמָתוֹ אֲשֶׁר הִפְקִידָהּ אֶצְלוֹ עֲיֵפָה וְהֶחֱזִירָהּ לוֹ חֲדָשָׁה וּרְגוּעָה, כְּדֵי לַעֲבֹד עֲבוֹדָתוֹ יִתְבָּרַךְ בְּכָל כֹּחוֹ.","hebrew_no_nikud":"אף כששוכב על מטתו, ידע לפני מי הוא שוכב, ומיד כשיעור משנתו יזכר חסדי ה' יתברך אשר עשה עמו שהחזיר לו נשמתו אשר הפקידה אצלו עיפה והחזירה לו חדשה ורגועה, כדי לעבד עבודתו יתברך בכל כחו."},{"seif":"ד","hebrew_nikud":"שִׁוִּיתִי ה' לְנֶגְדִּי תָמִיד, הוּא כְּלָל גָּדוֹל בַּתּוֹרָה וּבְמַעֲלוֹת הַצַּדִּיקִים אֲשֶׁר הוֹלְכִים לִפְנֵי הָאֱלֹהִים.","hebrew_no_nikud":"שויתי ה' לנגדי תמיד, הוא כלל גדול בתורה ובמעלות הצדיקים אשר הולכים לפני האלהים."}]},{"siman":2,"title":"דיני לבישת הבגדים","seifim":[{"seif":"א","hebrew_nikud":"לֹא יֹאמַר אָדָם: הֲרֵינִי בְּחַдְרֵי חֲדָרִים, מִי רוֹאֵנִי, כִּי הַקָּדוֹשׁ בָּרוּךְ הוּא, מְלֹא כָל הָאָרֶץ כְּבוֹדוֹ.","hebrew_no_nikud":"לא יאמר אדם: הריני בחדרי חדרים, מי רואני, כי הקדוש ברוך הוא, מלא כל הארץ כבודו."},{"seif":"ב","hebrew_nikud":"יַצְנִיעַ אֶת עַצְמוֹ בְּבֵית הַכִּסֵּא, וְלֹא יְגַלֶּה אֶת עַצְמוֹ אֶלָּא כְּדֵי צָרְכּוֹ.","hebrew_no_nikud":"יצניע את עצמו בבית הכסא, ולא יגלה את עצמו אלא כדי צרכו."}]},{"siman":3,"title":"דיני נטילת ידים שחרית","seifim":[{"seif":"א","hebrew_nikud":"יִטֹּל יָדָיו בַּבֹּקֶר מִכְּלִי, וְיִרְחַץ פָּנָיו וְיָדָיו וְרַגְלָיו.","hebrew_no_nikud":"יטל ידיו בבקר מכלי, וירחץ פניו וידיו ורגליו."}]},{"siman":4,"title":"דיני ברכות השחר","seifim":[{"seif":"א","hebrew_nikud":"סֵדֶר בִּרְכוֹת הַשַּׁחַר כְּפִי שֶׁתִּקְנוּ חֲזַ\"ל.","hebrew_no_nikud":"סדר ברכות השחר כפי שתקנו חז\"ל."}]},{"siman":5,"title":"דיני ציצית","seifim":[{"seif":"א","hebrew_nikud":"יִתְעַטֵּף בְּצִיצִית קֹדֶם שֶׁיֵּצֵא מִבֵּיתוֹ.","hebrew_no_nikud":"יתעטף בציצית קדם שיצא מביתו."}]},{"siman":6,"title":"דיני תפילין","seifim":[{"seif":"א","hebrew_nikud":"יַנִּיחַ תְּפִלִּין שֶׁל יָד וְאַחַר כָּךְ תְּפִלִּין שֶׁל רֹאשׁ.","hebrew_no_nikud":"יניח תפילין של יד ואחר כך תפילין של ראש."}]},{"siman":7,"title":"דיני קריאת שמע","seifim":[{"seif":"א","hebrew_nikud":"זְמַן קְרִיאַת שְׁמַע שֶׁל שַׁחֲרִית מִשֶּׁיַּכִּיר בֵּין תְּכֵלֶת לְלָבָן.","hebrew_no_nikud":"זמן קריאת שמע של שחרית משיכיר בין תכלת ללבן."}]},{"siman":8,"title":"דיני תפילת שמונה עשרה","seifim":[{"seif":"א","hebrew_nikud":"יַעֲמֹד בִּתְפִלָּה וְיַכְוִין אֶת לִבּוֹ.","hebrew_no_nikud":"יעמד בתפלה ויכוין את לבו."}]},{"siman":9,"title":"דיני נפילת אפיים","seifim":[{"seif":"א","hebrew_nikud":"אַחַר תְּפִלַּת שְׁמוֹנֶה עֶשְׂרֵה נוֹפְלִים עַל פְּנֵיהֶם.","hebrew_no_nikud":"אחר תפלת שמונה עשרה נופלים על פניהם."}]},{"siman":10,"title":"דיני קדיש","seifim":[{"seif":"א","hebrew_nikud":"אֵין אוֹמְרִים קַדִּישׁ בְּפָחוֹת מֵעֲשָׂרָה.","hebrew_no_nikud":"אין אומרים קדיש בפחות מעשרה."}]}]
+    </script>
+    
+    <script>
+    document.addEventListener('DOMContentLoaded', () => {
+
+        const dom = {
+            textContainer: document.getElementById('text-container'),
+            settingsPanel: document.getElementById('settings-panel'),
+            settingsToggleBtn: document.getElementById('settings-toggle-btn'),
+            settingsCloseBtn: document.getElementById('settings-close-btn'),
+            layoutButtons: document.querySelectorAll('.layout-btn'),
+            themeButtons: document.querySelectorAll('.theme-btn'),
+            nekudotToggle: document.getElementById('nekudot-toggle'),
+            simanSelect: document.getElementById('siman-select'),
+            apiKeyInput: document.getElementById('api-key-input'),
+            aiModal: document.getElementById('ai-modal'),
+            aiModalTitle: document.getElementById('ai-modal-title'),
+            aiModalBody: document.getElementById('ai-modal-body'),
+            aiModalCloseBtn: document.getElementById('ai-modal-close-btn'),
+            aiModalCloseBtnFooter: document.getElementById('ai-modal-close-btn-footer'),
+            // Add other DOM elements as needed
+        };
+
+        const state = {
+            isLoading: false,
+            settings: { layout: 'interlinear', theme: 'light', fontSize: 18, hebrewFont: "'Noto Serif Hebrew', serif", showNekudot: true, language: 'English', apiKey: '' },
+            allSimanimData: [],
+            loadedSimanim: new Set(),
+            lastLoadedSiman: 0,
+            navObserver: null,
+            loadObserver: null,
+            isNavUpdateManual: false,
+        };
+
+        const toGematria = num => { let r='';const l=Object.keys({'א':1,'ב':2,'ג':3,'ד':4,'ה':5,'ו':6,'ז':7,'ח':8,'ט':9,'י':10,'כ':20,'ל':30,'מ':40,'נ':50,'ס':60,'ע':70,'פ':80,'צ':90,'ק':100,'ר':200,'ש':300,'ת':400}).sort((a,b)=>({'א':1,'ב':2,'ג':3,'ד':4,'ה':5,'ו':6,'ז':7,'ח':8,'ט':9,'י':10,'כ':20,'ל':30,'מ':40,'נ':50,'ס':60,'ע':70,'פ':80,'צ':90,'ק':100,'ר':200,'ש':300,'ת':400})[b]-({'א':1,'ב':2,'ג':3,'ד':4,'ה':5,'ו':6,'ז':7,'ח':8,'ט':9,'י':10,'כ':20,'ל':30,'מ':40,'נ':50,'ס':60,'ע':70,'פ':80,'צ':90,'ק':100,'ר':200,'ש':300,'ת':400})[a]);for(const t of l)while(num>=({'א':1,'ב':2,'ג':3,'ד':4,'ה':5,'ו':6,'ז':7,'ח':8,'ט':9,'י':10,'כ':20,'ל':30,'מ':40,'נ':50,'ס':60,'ע':70,'פ':80,'צ':90,'ק':100,'ר':200,'ש':300,'ת':400})[t])r+=t,num-=({'א':1,'ב':2,'ג':3,'ד':4,'ה':5,'ו':6,'ז':7,'ח':8,'ט':9,'י':10,'כ':20,'ל':30,'מ':40,'נ':50,'ס':60,'ע':70,'פ':80,'צ':90,'ק':100,'ר':200,'ש':300,'ת':400})[t];return r.replace('יה','טו').replace('יו','טז'); };
+
+        function init() {
+            loadSettings();
+            applySettings();
+            populateSimanSelector();
+            const initialDataScript = document.getElementById('initial-data');
+            if (initialDataScript) { state.allSimanimData = JSON.parse(initialDataScript.textContent); }
+            setupEventListeners();
+            setupIntersectionObservers();
+            renderNewSimanView(1);
+            feather.replace();
+        }
+
+        function setupEventListeners() {
+            dom.settingsToggleBtn.addEventListener('click', () => dom.settingsPanel.classList.toggle('translate-x-full'));
+            dom.settingsCloseBtn.addEventListener('click', () => dom.settingsPanel.classList.toggle('translate-x-full'));
+            dom.layoutButtons.forEach(btn => btn.addEventListener('click', handleLayoutChange));
+            dom.themeButtons.forEach(btn => btn.addEventListener('click', handleThemeChange));
+            dom.nekudotToggle.addEventListener('click', handleNekudotToggle);
+            dom.simanSelect.addEventListener('change', handleSimanSelect);
+            dom.aiModalCloseBtn.addEventListener('click', closeAiModal);
+            dom.aiModalCloseBtnFooter.addEventListener('click', closeAiModal);
+            // Add other event listeners from previous version
+            document.getElementById('font-size-slider').addEventListener('input', (e) => { state.settings.fontSize = e.target.value; saveAndApplySettings(); });
+            document.getElementById('font-style-select').addEventListener('change', (e) => { state.settings.hebrewFont = e.target.value; saveAndApplySettings(); });
+            document.getElementById('language-select').addEventListener('change', (e) => { state.settings.language = e.target.value; saveSettings(); });
+            dom.apiKeyInput.addEventListener('change', (e) => { state.settings.apiKey = e.target.value.trim(); saveSettings(); });
+            document.getElementById('search-input').addEventListener('input', handleSearch);
+        }
+        
+        function setupIntersectionObservers() {
+            const mainContent = document.getElementById('main-content');
+            state.navObserver = new IntersectionObserver(updateVisibleSiman, { root: mainContent, rootMargin: "-50% 0px -50% 0px", threshold: 0 });
+            state.loadObserver = new IntersectionObserver((entries) => { if (entries[0].isIntersecting && !state.isLoading) { loadNextSiman(); } }, { root: mainContent, rootMargin: "200px" });
+            state.loadObserver.observe(document.getElementById('infinite-scroll-trigger'));
+        }
+        
+        function createSeifElement(seifData, simanNumber) {
+            const block = document.createElement('div');
+            block.className = 'seif-block py-2';
+            block.dataset.siman = simanNumber;
+            block.dataset.seif = seifData.seif;
+
+            const hebrewContent = document.createElement('div');
+            hebrewContent.className = 'hebrew-content relative hebrew-text';
+            
+            const seifMarker = `<strong class="text-lg" style="color: var(--accent-color);">${seifData.seif}.</strong>`;
+            const hebrewText = `<span class="nekudot">${seifData.hebrew_nikud}</span><span class="no-nekudot">${seifData.hebrew_no_nikud}</span>`;
+            
+            const buttonContainer = document.createElement('div');
+            buttonContainer.className = 'absolute top-0 left-0 flex space-x-1';
+            const translateBtn = `<button class="translate-btn p-1 opacity-50 hover:opacity-100 transition-opacity" title="Translate"><i data-feather="globe" class="w-4 h-4"></i></button>`;
+            const explainBtn = `<button class="explain-btn p-1 opacity-50 hover:opacity-100 transition-opacity" title="✨ Explain"><i data-feather="sparkles" class="w-4 h-4"></i></button>`;
+            buttonContainer.innerHTML = translateBtn + explainBtn;
+
+            hebrewContent.innerHTML = `${seifMarker} ${hebrewText}`;
+            hebrewContent.appendChild(buttonContainer);
+
+            const translationContent = document.createElement('div');
+            translationContent.className = 'translation-content english-text';
+
+            block.appendChild(hebrewContent);
+            block.appendChild(translationContent);
+
+            buttonContainer.querySelector('.translate-btn').addEventListener('click', handleTranslateClick);
+            buttonContainer.querySelector('.explain-btn').addEventListener('click', handleExplainClick);
+
+            return block;
+        }
+
+        function appendSiman(simanData) {
+            if (state.loadedSimanim.has(simanData.siman)) return;
+
+            const simanContainer = document.createElement('div');
+            simanContainer.className = 'siman-container mb-12';
+            simanContainer.id = `siman-${simanData.siman}`;
+            simanContainer.dataset.siman = simanData.siman;
+
+            const titleContainer = document.createElement('div');
+            titleContainer.className = 'flex justify-center items-center gap-4 mb-6';
+            const title = document.createElement('h2');
+            title.className = 'text-3xl font-bold text-center hebrew-text';
+            title.style.color = 'var(--accent-color)';
+            title.textContent = `סִימָן ${toGematria(simanData.siman)}: ${simanData.title}`;
+            const summarizeBtn = document.createElement('button');
+            summarizeBtn.className = 'summarize-btn btn-secondary p-2 rounded-full';
+            summarizeBtn.innerHTML = '<i data-feather="align-left" class="w-5 h-5"></i>';
+            summarizeBtn.title = '✨ Summarize this Siman';
+            summarizeBtn.onclick = () => handleSummarizeSiman(simanData.siman);
+            titleContainer.appendChild(title);
+            titleContainer.appendChild(summarizeBtn);
+            
+            const seifimContainer = document.createElement('div');
+            seifimContainer.className = 'seifim-container space-y-2 rounded-lg border p-4 md:p-6';
+            seifimContainer.style.borderColor = 'var(--border-color)';
+            seifimContainer.style.backgroundColor = 'var(--bg-alt-color)';
+            
+            simanData.seifim.forEach(seif => seifimContainer.appendChild(createSeifElement(seif, simanData.siman)));
+
+            simanContainer.appendChild(titleContainer);
+            simanContainer.appendChild(seifimContainer);
+            dom.textContainer.appendChild(simanContainer);
+            
+            dom.textContainer.appendChild(document.getElementById('infinite-scroll-trigger'));
+            
+            state.loadedSimanim.add(simanData.siman);
+            state.navObserver.observe(simanContainer);
+            feather.replace();
+        }
+        
+        // --- Settings Handlers ---
+        function handleLayoutChange(e) {
+            state.settings.layout = e.target.dataset.layout;
+            saveAndApplySettings();
+        }
+        
+        function handleThemeChange(e) {
+            state.settings.theme = e.target.dataset.theme;
+            saveAndApplySettings();
+        }
+
+        function handleNekudotToggle() {
+            state.settings.showNekudot = !state.settings.showNekudot;
+            saveAndApplySettings();
+        }
+        
+        function applySettings() {
+            // Layout
+            dom.textContainer.className = `p-4 md:p-8 lg:p-12 flex-1 layout-${state.settings.layout}`;
+            dom.layoutButtons.forEach(btn => {
+                btn.classList.toggle('btn', btn.dataset.layout === state.settings.layout);
+                btn.classList.toggle('btn-secondary', btn.dataset.layout !== state.settings.layout);
+            });
+            
+            // Theme
+            document.documentElement.className = state.settings.theme;
+            dom.themeButtons.forEach(btn => {
+                btn.classList.toggle('btn', btn.dataset.theme === state.settings.theme);
+                btn.classList.toggle('btn-secondary', btn.dataset.theme !== state.settings.theme);
+            });
+
+            // Nekudot
+            document.body.classList.toggle('nekudot-visible', state.settings.showNekudot);
+            document.body.classList.toggle('nekudot-hidden', !state.settings.showNekudot);
+
+            // Other settings
+            document.documentElement.style.setProperty('--font-size', `${state.settings.fontSize}px`);
+            document.getElementById('font-size-value').textContent = state.settings.fontSize;
+            document.getElementById('font-size-slider').value = state.settings.fontSize;
+            document.documentElement.style.setProperty('--hebrew-font', state.settings.hebrewFont);
+            document.getElementById('font-style-select').value = state.settings.hebrewFont;
+            document.getElementById('language-select').value = state.settings.language;
+            dom.apiKeyInput.value = state.settings.apiKey;
+        }
+
+        function saveSettings() { localStorage.setItem('shulchanAruchSettings', JSON.stringify(state.settings)); }
+        function loadSettings() { const saved = localStorage.getItem('shulchanAruchSettings'); if (saved) { Object.assign(state.settings, JSON.parse(saved)); } }
+        function saveAndApplySettings() { saveSettings(); applySettings(); }
+
+        // --- Feature Handlers (Translation, AI, etc.) ---
+        async function handleTranslateClick(e) {
+            if (!checkApiKey()) return;
+            const block = e.currentTarget.closest('.seif-block');
+            const translationContainer = block.querySelector('.translation-content');
+            
+            if (translationContainer.textContent) {
+                translationContainer.classList.toggle('visible');
+                return;
+            }
+
+            const hebrewText = block.querySelector('.nekudot').textContent;
+            const language = state.settings.language;
+            translationContainer.innerHTML = '<i>Translating...</i>';
+            translationContainer.classList.add('visible');
+            
+            const prompt = `Translate the following Hebrew text from the Shulchan Aruch into ${language}. Provide only the direct translation, without any introductory phrases like "Here is the translation:". Text: "${hebrewText}"`;
+            const translation = await callGeminiApi(prompt);
+            translationContainer.textContent = translation;
+        }
+
+        async function handleExplainClick(e) {
+            if (!checkApiKey()) return;
+            const block = e.currentTarget.closest('.seif-block');
+            const hebrewText = block.querySelector('.nekudot').textContent;
+            const siman = block.dataset.siman;
+            const seif = block.dataset.seif;
+            const prompt = `Explain the following Halacha from Shulchan Aruch, Orach Chayim, Siman ${siman}, Se'if ${seif}, in simple terms. Provide context and a practical example. The text is: "${hebrewText}"`;
+            const title = `✨ Explanation: Siman ${siman}, Se'if ${seif}`;
+            openAiModal(title, 'Generating explanation...');
+            const explanation = await callGeminiApi(prompt);
+            dom.aiModalBody.innerHTML = explanation.replace(/\n/g, '<br>');
+        }
+
+        async function handleSummarizeSiman(simanNumber) {
+            if (!checkApiKey()) return;
+            const simanContainer = document.getElementById(`siman-${simanNumber}`);
+            const seifim = Array.from(simanContainer.querySelectorAll('.nekudot')).map(el => el.textContent);
+            const fullText = seifim.join(' ');
+            const prompt = `Summarize the key principles of the following Siman from the Shulchan Aruch (Siman ${simanNumber}). Provide a bulleted list. The text is: "${fullText}"`;
+            const title = `✨ Summary: Siman ${simanNumber}`;
+            openAiModal(title, 'Generating summary...');
+            const summary = await callGeminiApi(prompt);
+            dom.aiModalBody.innerHTML = summary.replace(/\n/g, '<br>');
+        }
+
+        function checkApiKey() {
+            if (!state.settings.apiKey) {
+                alert("Please enter your Gemini API key in the settings panel to use AI features.");
+                dom.settingsPanel.classList.remove('translate-x-full');
+                dom.apiKeyInput.focus();
+                return false;
+            }
+            return true;
+        }
+
+        async function callGeminiApi(prompt) {
+            const apiKey = state.settings.apiKey;
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+            const payload = { contents: [{ parts: [{ text: prompt }] }] };
+            try {
+                const response = await fetch(apiUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+                if (!response.ok) { const errorData = await response.json(); throw new Error(errorData.error?.message || `HTTP error! status: ${response.status}`); }
+                const result = await response.json();
+                return result.candidates?.[0]?.content?.parts?.[0]?.text || "No response from AI.";
+            } catch (error) { console.error("Gemini API call failed:", error); return `<span class="text-red-600">API call failed: ${error.message}</span>`; }
+        }
+        
+        function openAiModal(title, bodyText) {
+            dom.aiModalTitle.textContent = title;
+            dom.aiModalBody.innerHTML = `<div class="flex items-center justify-center p-8"><div class="animate-spin rounded-full h-8 w-8 border-b-2" style="border-color: var(--accent-color);"></div><span class="ml-4">${bodyText}</span></div>`;
+            dom.aiModal.classList.remove('hidden');
+            feather.replace();
+        }
+
+        function closeAiModal() { dom.aiModal.classList.add('hidden'); }
+        
+        // --- Boilerplate and Helpers (Search, Scroll, etc.) ---
+        function handleSearch(e) {
+            const query = e.target.value.trim();
+            document.querySelectorAll('.highlight').forEach(el => { el.outerHTML = el.innerHTML; });
+            if (query.length < 2) return;
+            const regex = new RegExp(`(${query})`, 'g');
+            document.querySelectorAll('.seif-block').forEach(p => {
+                const hebrewNoNekudot = p.querySelector('.no-nekudot');
+                const hebrewWithNekudot = p.querySelector('.nekudot');
+                if (hebrewNoNekudot.textContent.includes(query)) {
+                    hebrewNoNekudot.innerHTML = hebrewNoNekudot.textContent.replace(regex, `<span class="highlight" style="background-color: var(--highlight-bg);">$1</span>`);
+                    hebrewWithNekudot.innerHTML = hebrewWithNekudot.textContent.replace(regex, `<span class="highlight" style="background-color: var(--highlight-bg);">$1</span>`);
+                }
+            });
+        }
+        async function fetchSimanData(simanNumber) { const d=state.allSimanimData.find(s=>s.siman===simanNumber); if(d)return Promise.resolve(d); if(simanNumber>10&&simanNumber<=697){return new Promise(r=>setTimeout(()=>r({siman:simanNumber,title:`כותרת סימן ${toGematria(simanNumber)}`,seifim:[{seif:"א",hebrew_nikud:`טקסט לדוגמה עם ניקוד עבור סעיף א' בסימן ${toGematria(simanNumber)}.`,hebrew_no_nikud:`טקסט לדוגמה בלי ניקוד עבור סעיף א' בסימן ${toGematria(simanNumber)}.`}]}),500))} return Promise.resolve(null); }
+        async function renderNewSimanView(simanNumber) { document.getElementById('loading-indicator').classList.remove('hidden'); dom.textContainer.innerHTML = ''; state.loadedSimanim.clear(); state.navObserver.disconnect(); const d = await fetchSimanData(simanNumber); if(d){appendSiman(d); state.lastLoadedSiman = simanNumber;} document.getElementById('loading-indicator').classList.add('hidden'); }
+        async function loadNextSiman() { const n=state.lastLoadedSiman+1; if(n>697)return; state.isLoading=true; document.getElementById('loading-indicator').classList.remove('hidden'); const d=await fetchSimanData(n); if(d){appendSiman(d); state.lastLoadedSiman=n;} state.isLoading=false; document.getElementById('loading-indicator').classList.add('hidden'); }
+        function populateSimanSelector() { for (let i = 1; i <= 697; i++) { const o = document.createElement('option'); o.value = i; o.textContent = `Siman ${i} (${toGematria(i)})`; dom.simanSelect.appendChild(o); } }
+        function updateVisibleSiman(entries) { if (state.isNavUpdateManual) return; entries.forEach(e => { if (e.isIntersecting) { const s = parseInt(e.target.dataset.siman, 10); dom.simanSelect.value = s; } }); }
+        async function handleSimanSelect(e) { const s=parseInt(e.target.value,10); state.isNavUpdateManual=true; const t=document.getElementById(`siman-${s}`); if(t){t.scrollIntoView({behavior:'smooth',block:'start'});}else{await renderNewSimanView(s); document.getElementById(`siman-${s}`)?.scrollIntoView({behavior:'auto',block:'start'});} setTimeout(()=>state.isNavUpdateManual=false,1000); }
+
+        init();
+    });
+    </script>
+</body>
+</html>
